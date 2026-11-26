@@ -1,0 +1,60 @@
+workflows:
+  ios-todoapp:
+    name: TodoApp iOS (XcodeGen + Tests)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+      vars:
+        XCODE_PROJECT: "TodoApp.xcodeproj"
+        XCODE_SCHEME: "TodoApp"
+        BUNDLE_ID: "com.example.TodoApp"
+    cache:
+      cache_paths:
+        - $HOME/Library/Caches/org.swift.swiftpm
+        - build/DerivedData/SourcePackages
+    scripts:
+      - name: Install XcodeGen
+        script: |
+          brew install xcodegen
+
+      - name: Generate Xcode project
+        script: |
+          xcodegen generate
+
+      - name: Resolve Swift Package Manager dependencies
+        script: |
+          xcodebuild -resolvePackageDependencies \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -derivedDataPath build/DerivedData
+
+      - name: Run unit tests on iOS Simulator
+        script: |
+          SIMULATOR_ID=$(xcrun simctl list devices available iPhone -j | python3 -c "import sys,json; devs=[d for r in json.load(sys.stdin)['devices'].values() for d in r if d.get('isAvailable') and 'iPhone' in d.get('name','')]; print(devs[0]['udid'] if devs else '')")
+          if [ -n "$SIMULATOR_ID" ]; then
+            DESTINATION="id=$SIMULATOR_ID"
+          else
+            DESTINATION="platform=iOS Simulator,name=iPhone 15,OS=latest"
+          fi
+          echo "Using simulator destination: $DESTINATION"
+          xcodebuild test \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -sdk iphonesimulator \
+            -destination "$DESTINATION" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Build iOS app for Simulator
+        script: |
+          xcodebuild build \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -sdk iphonesimulator \
+            -configuration Debug \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO
+    artifacts:
+      - build/DerivedData/Build/Products/Debug-iphonesimulator/*.app
+      - build/DerivedData/Logs/Test/*.xcresult
